@@ -1,0 +1,272 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <changeSet id="001-create-csi-table" author="appsec">
+        <createTable tableName="csi">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="csi_id" type="BIGINT">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="status" type="VARCHAR(50)"/>
+            <column name="sector" type="VARCHAR(50)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="operating_env" type="VARCHAR(50)"/>
+            <column name="hosting_model" type="VARCHAR(50)"/>
+            <column name="development_model" type="VARCHAR(50)"/>
+            <column name="cvm_exemption_indicator" type="BOOLEAN" defaultValueBoolean="false"/>
+            <column name="cvm_required_indicator" type="BOOLEAN" defaultValueBoolean="false"/>
+            <column name="pci_inscope_indicator" type="BOOLEAN" defaultValueBoolean="false"/>
+            <column name="ava_required_indicator" type="BOOLEAN" defaultValueBoolean="false"/>
+            <column name="sast_required_indicator" type="BOOLEAN" defaultValueBoolean="false"/>
+            <column name="sast_exemption_indicator" type="BOOLEAN" defaultValueBoolean="false"/>
+            <column name="dast_required_indicator" type="BOOLEAN" defaultValueBoolean="false"/>
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex indexName="idx_csi_csi_id" tableName="csi" unique="true">
+            <column name="csi_id"/>
+        </createIndex>
+        <createIndex indexName="idx_csi_sector" tableName="csi">
+            <column name="sector"/>
+        </createIndex>
+        <createIndex indexName="idx_csi_status" tableName="csi">
+            <column name="status"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="002-create-source-table" author="appsec">
+        <createTable tableName="source">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="csi_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="repository_url" type="VARCHAR(500)"/>
+            <column name="component_id" type="VARCHAR(255)"/>
+            <column name="alm" type="VARCHAR(50)"/>
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint
+            baseTableName="source"
+            baseColumnNames="csi_id"
+            constraintName="fk_source_csi"
+            referencedTableName="csi"
+            referencedColumnNames="id"
+            onDelete="CASCADE"/>
+        <createIndex indexName="idx_source_csi_id" tableName="source">
+            <column name="csi_id"/>
+        </createIndex>
+        <createIndex indexName="idx_source_repository_url" tableName="source" unique="true">
+            <column name="repository_url"/>
+        </createIndex>
+        <createIndex indexName="idx_source_repository_csi_component" tableName="source">
+            <column name="repository_url"/>
+            <column name="csi_id"/>
+            <column name="component_id"/>
+        </createIndex>
+        <createIndex indexName="idx_source_alm" tableName="source">
+            <column name="alm"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="003-create-request-table" author="appsec">
+        <createTable tableName="request">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="source_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="request_id" type="VARCHAR(255)">
+                <constraints nullable="false" unique="true"/>
+            </column>
+            <column name="branch_name" type="VARCHAR(255)"/>
+            <column name="build_id" type="VARCHAR(255)"/>
+            <column name="source_download_url" type="VARCHAR(500)"/>
+            <column name="event_type" type="VARCHAR(50)"/>
+            <column name="type" type="VARCHAR(50)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="git_commit_id" type="VARCHAR(255)"/>
+            <column name="scan_type" type="VARCHAR(50)"/>
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint
+            baseTableName="request"
+            baseColumnNames="source_id"
+            constraintName="fk_request_source"
+            referencedTableName="source"
+            referencedColumnNames="id"
+            onDelete="CASCADE"/>
+        <createIndex indexName="idx_request_source_id" tableName="request">
+            <column name="source_id"/>
+        </createIndex>
+        <createIndex indexName="idx_request_request_id" tableName="request" unique="true">
+            <column name="request_id"/>
+        </createIndex>
+        <createIndex indexName="idx_request_branch_name" tableName="request">
+            <column name="branch_name"/>
+        </createIndex>
+        <createIndex indexName="idx_request_build_id" tableName="request">
+            <column name="build_id"/>
+        </createIndex>
+        <createIndex indexName="idx_request_event_type" tableName="request">
+            <column name="event_type"/>
+        </createIndex>
+        <createIndex indexName="idx_request_type" tableName="request">
+            <column name="type"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="004-create-workflow-table" author="appsec">
+        <createTable tableName="workflow">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="request_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="workflow_id" type="VARCHAR(500)"/>
+            <column name="run_id" type="VARCHAR(255)"/>
+            <column name="scanning_tool" type="VARCHAR(100)"/>
+            <column name="scan_type" type="VARCHAR(50)"/>
+            <column name="status" type="VARCHAR(50)"/>
+            <column name="result" type="JSONB"/>
+            <column name="input" type="JSONB"/>
+            <column name="started_at" type="TIMESTAMP"/>
+            <column name="completed_at" type="TIMESTAMP"/>
+            <column name="duration_seconds" type="INTEGER"/>
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint
+            baseTableName="workflow"
+            baseColumnNames="request_id"
+            constraintName="fk_workflow_request"
+            referencedTableName="request"
+            referencedColumnNames="id"
+            onDelete="CASCADE"/>
+        <createIndex indexName="idx_workflow_request_id" tableName="workflow">
+            <column name="request_id"/>
+        </createIndex>
+        <createIndex indexName="idx_workflow_workflow_id" tableName="workflow">
+            <column name="workflow_id"/>
+        </createIndex>
+        <createIndex indexName="idx_workflow_run_id" tableName="workflow">
+            <column name="run_id"/>
+        </createIndex>
+        <createIndex indexName="idx_workflow_status" tableName="workflow">
+            <column name="status"/>
+        </createIndex>
+        <createIndex indexName="idx_workflow_scanning_tool" tableName="workflow">
+            <column name="scanning_tool"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="004-add-workflow-unique-constraint" author="appsec">
+        <addUniqueConstraint
+            tableName="workflow"
+            constraintName="uk_workflow_workflow_id_run_id"
+            columnNames="workflow_id, run_id"/>
+    </changeSet>
+
+    <changeSet id="005-create-activity-table" author="appsec">
+        <createTable tableName="activity">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="workflow_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="activity_id" type="VARCHAR(255)"/>
+            <column name="activity_type" type="VARCHAR(100)"/>
+            <column name="status" type="VARCHAR(50)"/>
+            <column name="result" type="JSONB"/>
+            <column name="exception" type="TEXT"/>
+            <column name="started_at" type="TIMESTAMP"/>
+            <column name="completed_at" type="TIMESTAMP"/>
+            <column name="duration_seconds" type="INTEGER"/>
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint
+            baseTableName="activity"
+            baseColumnNames="workflow_id"
+            constraintName="fk_activity_workflow"
+            referencedTableName="workflow"
+            referencedColumnNames="id"
+            onDelete="CASCADE"/>
+        <createIndex indexName="idx_activity_workflow_id" tableName="activity">
+            <column name="workflow_id"/>
+        </createIndex>
+        <createIndex indexName="idx_activity_activity_type" tableName="activity">
+            <column name="activity_type"/>
+        </createIndex>
+        <createIndex indexName="idx_activity_status" tableName="activity">
+            <column name="status"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="006-create-scan-reference-config-table" author="appsec">
+        <createTable tableName="scan_reference_config">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="csi" type="VARCHAR(255)"/>
+            <column name="sector" type="VARCHAR(50)"/>
+            <column name="tool_name" type="VARCHAR(100)"/>
+            <column name="hub_url" type="VARCHAR(500)"/>
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <createIndex indexName="idx_scan_reference_config_csi" tableName="scan_reference_config">
+            <column name="csi"/>
+        </createIndex>
+        <createIndex indexName="idx_scan_reference_config_tool_name" tableName="scan_reference_config">
+            <column name="tool_name"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="007-add-scan-reference-config-unique-constraint" author="appsec">
+        <addUniqueConstraint
+            tableName="scan_reference_config"
+            constraintName="uk_scan_reference_config_csi_sector_tool"
+            columnNames="csi, sector, tool_name"/>
+    </changeSet>
+
+</databaseChangeLog>
+
