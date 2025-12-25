@@ -49,35 +49,51 @@ class WorkflowNotificationProducer:
         Returns:
             dict: Mock workflow notification
         """
-        # Generate IDs if not provided
-        if not workflow_id:
-            workflow_id = f"workflow-{uuid.uuid4().hex[:12]}"
-        if not run_id:
-            run_id = f"run-{uuid.uuid4().hex[:12]}"
-        
         # Mock CSI IDs and components
-        csi_ids = ['179880']
-        components = ['auth-service']
-        branches = ['main']
-        scan_types = ['CDXGen']
-        event_types = ['scan']
-        types = ['security_scan']
+        csi_ids = ['179880', '123456', '789012', '345678', '901234']
+        components = ['auth-service', 'payment-service', 'user-service', 'api-gateway', 'notification-service']
+        branches = ['main', 'develop', 'feature/new-feature', 'hotfix/critical-fix', 'release/v1.2.0']
+        scan_types = ['CDXGen', 'SAST', 'DAST', 'SCA', 'SECRET_SCAN', 'CONTAINER_SCAN']
+        event_types = ['scan', 'push', 'pull_request', 'scheduled', 'manual']
+        types = ['security_scan', 'compliance_check', 'vulnerability_assessment']
+        scanning_tools = ['checkmarx', 'veracode', 'sonarqube', 'snyk']
         
         # Select random values
         csi_id = random.choice(csi_ids)
         component_id = random.choice(components)
+        
+        # Generate IDs if not provided
+        # Workflow ID format: CSI:ComponentName:BuildID:ScanningTool
+        if not workflow_id:
+            build_id = f"build-{random.randint(1000, 9999)}"
+            scanning_tool = random.choice(scanning_tools)
+            workflow_id = f"{csi_id}:{component_id}:{build_id}:{scanning_tool}"
+        if not run_id:
+            run_id = f"run-{uuid.uuid4().hex[:12]}"
         branch_name = random.choice(branches)
         scan_type = random.choice(scan_types)
         event_type = random.choice(event_types)
         notification_type = random.choice(types)
         
+        # Extract build_id and scanning_tool from workflow_id if it was generated
+        if ':' in workflow_id:
+            parts = workflow_id.split(':')
+            if len(parts) == 4:
+                # Override with values from workflow_id
+                csi_id = parts[0]
+                component_id = parts[1]
+                build_id_from_workflow = parts[2]
+                scanning_tool_from_workflow = parts[3]
+        
         # Build notification
+        # Repository URL format must match Source table: csi-{csi_id}-{component_id}
+        repository_url = f'https://github.com/company/csi-{csi_id}-{component_id}.git'
         notification = {
             'workflow_id': workflow_id,
             'run_id': run_id,
-            'repository_url': f'https://github.com/company/{component_id}.git',
+            'repository_url': repository_url,
             'branch_name': branch_name,
-            'build_id': f'build-{random.randint(1000, 9999)}',
+            'build_id': build_id,
             'component_id': component_id,
             'event_type': event_type,
             'git_commit_id': uuid.uuid4().hex[:40],  # Simulate 40-char git commit hash

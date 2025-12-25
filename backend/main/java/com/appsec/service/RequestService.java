@@ -14,8 +14,9 @@ import java.util.UUID;
 import java.util.logging.Logger;
 
 /**
- * Service to create Request entities from Kafka message data using JDBI SQL INSERT.
- * Handles transaction management.
+ * Service to lookup Request entities.
+ * READ-ONLY: This service only reads from the request table.
+ * Requests are created by the Kafka message producer (same source that sends Kafka messages).
  */
 @ApplicationScoped
 public class RequestService {
@@ -28,80 +29,30 @@ public class RequestService {
     SourceLookupService sourceLookupService;
 
     /**
-     * Create or find existing Request entity from Kafka message data.
+     * Find existing Request entity by request ID.
+     * READ-ONLY: This method only looks up requests, it does not create them.
+     * Requests must be created by the Kafka message producer before sending messages.
      * 
-     * @param requestId The request ID
-     * @param repositoryUrl The repository URL
-     * @param componentId The component ID
-     * @param branchName The branch name
-     * @param buildId The build ID
-     * @param sourceDownloadUrl The source download URL
-     * @param eventType The event type
-     * @param type The request type (required, not null)
-     * @param gitCommitId The git commit ID
-     * @param scanType The scan type
-     * @return The created or existing Request entity
+     * @param requestId The request ID (typically the workflow_id from Kafka message)
+     * @return The existing Request entity, or empty if not found
      */
-    public Request createOrFindRequest(
-            String requestId,
-            String repositoryUrl,
-            String componentId,
-            String branchName,
-            String buildId,
-            String sourceDownloadUrl,
-            String eventType,
-            String type,
-            String gitCommitId,
-            String scanType) {
+    public Optional<Request> findRequest(
+            String requestId) {
         
         if (requestId == null || requestId.isEmpty()) {
             throw new IllegalArgumentException("requestId cannot be null or empty");
         }
         
-        if (type == null || type.isEmpty()) {
-            throw new IllegalArgumentException("type cannot be null or empty");
-        }
-
-        // Lookup Source
-        Optional<Source> sourceOpt = sourceLookupService.lookupSource(repositoryUrl, componentId);
-        if (sourceOpt.isEmpty()) {
-            throw new IllegalStateException(
-                String.format("Source not found for repository_url=%s, component_id=%s", 
-                    repositoryUrl, componentId));
-        }
-        
-        Source source = sourceOpt.get();
-        
-        // Check if Request already exists
+        // Lookup Request - read-only operation
         RequestDao requestDao = jdbi.onDemand(RequestDao.class);
-        Optional<Request> existingRequest = requestDao.findByRequestId(requestId);
+        Optional<Request> request = requestDao.findByRequestId(requestId);
         
-        if (existingRequest.isPresent()) {
-            LOGGER.info(String.format("Request already exists with request_id=%s", requestId));
-            return existingRequest.get();
+        if (request.isPresent()) {
+            LOGGER.info(String.format("Found Request with request_id=%s", requestId));
+        } else {
+            LOGGER.warning(String.format("Request not found with request_id=%s. " +
+                "Request should be created by the Kafka message producer before sending messages.", requestId));
         }
-        
-        // Create new Request
-        Request request = new Request();
-        request.setId(UUID.randomUUID());
-        request.setSourceId(source.getId());
-        request.setRequestId(requestId);
-        request.setBranchName(branchName);
-        request.setBuildId(buildId);
-        request.setSourceDownloadUrl(sourceDownloadUrl);
-        request.setEventType(eventType);
-        request.setType(type);
-        request.setGitCommitId(gitCommitId);
-        request.setScanType(scanType);
-        
-        // Insert using JDBI
-        jdbi.useTransaction(handle -> {
-            RequestDao dao = handle.attach(RequestDao.class);
-            dao.insertWithId(request.getId(), request);
-        });
-        
-        LOGGER.info(String.format("Created new Request with request_id=%s, id=%s", 
-            requestId, request.getId()));
         
         return request;
     }

@@ -36,6 +36,9 @@ public interface WorkflowDao {
     @SqlQuery("SELECT * FROM workflow WHERE status = :status ORDER BY created_at DESC")
     List<Workflow> findByStatus(@Bind("status") String status);
     
+    @SqlQuery("SELECT * FROM workflow WHERE status = ANY(CAST(:statuses AS text[])) ORDER BY created_at DESC")
+    List<Workflow> findByStatusIn(@Bind("statuses") String statuses);
+    
     @SqlQuery("SELECT * FROM workflow WHERE scanning_tool = :scanningTool ORDER BY created_at DESC")
     List<Workflow> findByScanningTool(@Bind("scanningTool") String scanningTool);
     

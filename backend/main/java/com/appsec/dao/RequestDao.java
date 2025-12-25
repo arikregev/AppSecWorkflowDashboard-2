@@ -15,7 +15,8 @@ import java.util.UUID;
 
 /**
  * JDBI DAO for Request table.
- * Supports read and write operations.
+ * READ-ONLY: This table is managed by another service (Kafka message producer).
+ * Write methods are kept for reference but should not be used by this backend.
  */
 @RegisterRowMapper(com.appsec.mapper.RequestRowMapper.class)
 public interface RequestDao {
@@ -32,16 +33,34 @@ public interface RequestDao {
     @SqlQuery("SELECT * FROM request ORDER BY created_at DESC")
     List<Request> findAll();
     
+    /**
+     * @deprecated This backend should not write to the request table.
+     * Requests are created by the Kafka message producer.
+     * This method is kept for reference only.
+     */
+    @Deprecated
     @Transaction
     @SqlUpdate("INSERT INTO request (id, source_id, request_id, branch_name, build_id, source_download_url, event_type, type, git_commit_id, scan_type, created_at, updated_at) " +
                "VALUES (gen_random_uuid(), :sourceId, :requestId, :branchName, :buildId, :sourceDownloadUrl, :eventType, :type, :gitCommitId, :scanType, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
     int insert(@BindBean Request request);
     
+    /**
+     * @deprecated This backend should not write to the request table.
+     * Requests are created by the Kafka message producer.
+     * This method is kept for reference only.
+     */
+    @Deprecated
     @Transaction
     @SqlUpdate("INSERT INTO request (id, source_id, request_id, branch_name, build_id, source_download_url, event_type, type, git_commit_id, scan_type, created_at, updated_at) " +
                "VALUES (:id, :sourceId, :requestId, :branchName, :buildId, :sourceDownloadUrl, :eventType, :type, :gitCommitId, :scanType, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
     int insertWithId(@Bind("id") UUID id, @BindBean Request request);
     
+    /**
+     * @deprecated This backend should not write to the request table.
+     * Requests are created by the Kafka message producer.
+     * This method is kept for reference only.
+     */
+    @Deprecated
     @Transaction
     @SqlUpdate("UPDATE request SET branch_name = :branchName, build_id = :buildId, source_download_url = :sourceDownloadUrl, " +
                "event_type = :eventType, type = :type, git_commit_id = :gitCommitId, scan_type = :scanType, updated_at = CURRENT_TIMESTAMP " +

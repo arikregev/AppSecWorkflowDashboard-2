@@ -1,0 +1,6 @@
+# Python dependencies for send-test-message.py
+# Install with: pip install -r requirements-test-message.txt
+
+kafka-python>=2.0.2
+psycopg2-binary>=2.9.0
+
