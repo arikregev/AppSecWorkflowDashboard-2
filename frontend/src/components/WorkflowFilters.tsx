@@ -138,7 +138,7 @@ export function WorkflowFiltersBar({ filters, onFiltersChange }: WorkflowFilters
             <SelectItem value="all">All CSIs</SelectItem>
             {csis.map(csi => (
               <SelectItem key={csi.id} value={csi.id}>
-                {csi.id === csi.name ? csi.id : `${csi.id} - ${csi.name}`}
+                {csi.id}
               </SelectItem>
             ))}
           </SelectContent>

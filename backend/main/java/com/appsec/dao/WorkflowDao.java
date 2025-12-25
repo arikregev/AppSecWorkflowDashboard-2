@@ -153,23 +153,25 @@ public interface WorkflowDao {
               "ORDER BY c.csi_id::text")
     List<String> findDistinctCsis();
     
+    // Get components from source table (even if no workflows exist yet)
     @SqlQuery("SELECT DISTINCT s.component_id FROM source s " +
               "JOIN csi c ON s.csi_id = c.id " +
-              "JOIN request r ON s.id = r.source_id " +
-              "JOIN workflow w ON r.id = w.request_id " +
               "WHERE c.csi_id::text = :csiId " +
+              "AND s.component_id IS NOT NULL " +
               "ORDER BY s.component_id")
     List<String> findDistinctComponents(@Bind("csiId") String csiId);
     
+    // Get build IDs from request table (even if no workflows exist yet)
     @SqlQuery("SELECT DISTINCT r.build_id FROM request r " +
               "JOIN source s ON r.source_id = s.id " +
               "JOIN csi c ON s.csi_id = c.id " +
-              "JOIN workflow w ON r.id = w.request_id " +
               "WHERE c.csi_id::text = :csiId AND s.component_id = :componentName " +
               "AND r.build_id IS NOT NULL " +
               "ORDER BY r.build_id DESC")
     List<String> findDistinctBuildIds(@Bind("csiId") String csiId, @Bind("componentName") String componentName);
     
+    // Get scanning tools from workflow table (requires workflows to exist)
+    // If no workflows exist, return empty list (this is expected)
     @SqlQuery("SELECT DISTINCT w.scanning_tool FROM workflow w " +
               "JOIN request r ON w.request_id = r.id " +
               "JOIN source s ON r.source_id = s.id " +

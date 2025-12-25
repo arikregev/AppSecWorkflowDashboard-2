@@ -40,8 +40,8 @@ export default function Login() {
           <div className="h-16 w-16 rounded-2xl bg-primary flex items-center justify-center mb-4">
             <Activity className="h-8 w-8 text-primary-foreground" />
           </div>
-          <h1 className="text-2xl font-bold">Workflow Monitor</h1>
-          <p className="text-muted-foreground">Temporal IO Dashboard</p>
+          <h1 className="font-semibold text-lg leading-none">Scan Workflows Dashboard</h1>
+            <p className="text-xs text-muted-foreground">By AppSec Team</p>
         </div>
 
         <Card className="border-border/50">
@@ -94,8 +94,6 @@ export default function Login() {
                 </summary>
                 <div className="space-y-1 pl-2 border-l-2 border-border">
                   <p><strong>OIDC Authority:</strong> {appConfig.auth.oidc.authority}</p>
-                  <p><strong>Client ID:</strong> {appConfig.auth.oidc.clientId}</p>
-                  <p><strong>Admin Groups:</strong> {appConfig.auth.adminGroups.join(', ')}</p>
                   <p><strong>CSI Pattern:</strong> {appConfig.auth.csiGroupPattern}</p>
                 </div>
               </details>

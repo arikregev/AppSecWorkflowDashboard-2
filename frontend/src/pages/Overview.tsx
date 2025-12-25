@@ -182,7 +182,7 @@ export default function Overview() {
                       htmlFor={`csi-${csi.id}`} 
                       className="text-sm cursor-pointer"
                     >
-                      {csi.id === csi.name ? csi.id : `${csi.id} - ${csi.name}`}
+                      {csi.id}
                     </Label>
                   </div>
                 ))}

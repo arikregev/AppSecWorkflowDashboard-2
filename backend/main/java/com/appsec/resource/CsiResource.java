@@ -36,13 +36,18 @@ public class CsiResource {
             CsiDao csiDao = jdbi.onDemand(CsiDao.class);
             List<Csi> csis = csiDao.findAll();
             
-            // Map to frontend format (CSI array with csi_id as string)
+            // Map to frontend format: { id: string, name: string, components: string[] }
             List<Map<String, Object>> csiList = csis.stream()
                     .map(csi -> {
                         Map<String, Object> map = new HashMap<>();
-                        map.put("csi_id", csi.getCsiId() != null ? csi.getCsiId().toString() : "");
-                        map.put("status", csi.getStatus() != null ? csi.getStatus() : "");
-                        map.put("sector", csi.getSector() != null ? csi.getSector() : "");
+                        // Frontend expects: id (csi_id as string), name (csi_id or sector), components (empty array for now)
+                        String csiIdStr = csi.getCsiId() != null ? csi.getCsiId().toString() : "";
+                        map.put("id", csiIdStr);
+                        // Use csi_id as name, or sector if available
+                        map.put("name", csi.getSector() != null && !csi.getSector().isEmpty() 
+                                ? csi.getSector() 
+                                : csiIdStr);
+                        map.put("components", new java.util.ArrayList<>()); // Empty for now, can be populated from source table if needed
                         return map;
                     })
                     .collect(Collectors.toList());
