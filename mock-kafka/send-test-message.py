@@ -19,8 +19,8 @@ DB_CONFIG = {
     'host': 'localhost',
     'port': 5432,
     'database': 'workflow_dashboard',
-    'user': 'postgres',
-    'password': 'postgres@123'
+    'user': 'temporal',
+    'password': 'temporal@123'
 }
 
 # Data from curl request
