@@ -157,16 +157,24 @@ public class WorkflowSyncService {
             String requestId = (String) kafkaData.get("request_id");
             if (requestId == null || requestId.isEmpty()) {
                 requestId = workflowId; // Fallback to workflow_id if request_id not provided
+                LOGGER.info("Using workflow_id as request_id: " + requestId);
             }
             
+            LOGGER.info("Looking up Request with request_id: " + requestId + " (workflow_id: " + workflowId + ")");
             Optional<Request> requestOpt = requestService.findRequest(requestId);
             if (requestOpt.isEmpty()) {
-                LOGGER.warning(String.format(
-                    "Request not found for request_id=%s. Cannot create workflow. " +
-                    "Request should be created by the Kafka message producer before sending messages.",
-                    requestId));
+                LOGGER.severe(String.format(
+                    "❌ Request not found for request_id=%s (workflow_id=%s). Cannot create workflow. " +
+                    "Request should be created by the Kafka message producer before sending messages. " +
+                    "Repository URL: %s, Component: %s",
+                    requestId, workflowId, 
+                    (String) kafkaData.get("repository_url"),
+                    parsed.getComponentName()));
+                LOGGER.severe("This workflow will be skipped. Please ensure the Request record exists in the database.");
                 return; // Skip this workflow - Request must exist first
             }
+            
+            LOGGER.info("✓ Found Request: request_id=" + requestId + ", uuid=" + requestOpt.get().getId());
             
             Request request = requestOpt.get();
 
@@ -211,21 +219,34 @@ public class WorkflowSyncService {
                 
                 // Insert workflow with QUEUED status and null runId initially
                 // runId, input, and result will be fetched from Temporal during first sync
-                workflowDao.insertWithId(
-                    workflowUuid,
-                    request.getId(),
-                    workflowId,
-                    null, // runId is null initially, will be fetched from Temporal
-                    parsed.getScanningTool(),
-                    (String) kafkaData.get("scan_type"),
-                    "QUEUED", // Start as QUEUED until found in Temporal
-                    "{}", // result - will be fetched from Temporal
-                    inputJson, // input - placeholder from Kafka, will be replaced with Temporal input
-                    null, // started_at
-                    null, // completed_at
-                    null  // duration_seconds
-                );
-                LOGGER.info("Created new workflow with QUEUED status: " + workflowId + " (runId, input, and result will be fetched from Temporal)");
+                try {
+                    LOGGER.info("Inserting workflow into database: workflow_id=" + workflowId + ", uuid=" + workflowUuid);
+                    int rowsInserted = workflowDao.insertWithId(
+                        workflowUuid,
+                        request.getId(),
+                        workflowId,
+                        null, // runId is null initially, will be fetched from Temporal
+                        parsed.getScanningTool(),
+                        (String) kafkaData.get("scan_type"),
+                        "QUEUED", // Start as QUEUED until found in Temporal
+                        "{}", // result - will be fetched from Temporal
+                        inputJson, // input - placeholder from Kafka, will be replaced with Temporal input
+                        null, // started_at
+                        null, // completed_at
+                        null  // duration_seconds
+                    );
+                    if (rowsInserted > 0) {
+                        LOGGER.info("✓ Successfully created workflow in database: workflow_id=" + workflowId + 
+                                   " (UUID: " + workflowUuid + ", status: QUEUED, rows inserted: " + rowsInserted + ")");
+                    } else {
+                        LOGGER.warning("⚠ Workflow insert returned 0 rows: workflow_id=" + workflowId);
+                    }
+                } catch (Exception e) {
+                    LOGGER.severe("❌ Failed to insert workflow into database: " + e.getMessage());
+                    LOGGER.severe("Workflow ID: " + workflowId + ", UUID: " + workflowUuid);
+                    e.printStackTrace();
+                    throw e; // Re-throw to be caught by outer try-catch
+                }
             }
 
             // Add to active tracking

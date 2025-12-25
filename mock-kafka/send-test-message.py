@@ -15,12 +15,13 @@ from datetime import datetime
 from kafka import KafkaProducer
 
 # Database configuration (matches backend application.properties defaults)
+# Using postgres user for write access to csi, source, and request tables
 DB_CONFIG = {
     'host': 'localhost',
     'port': 5432,
     'database': 'workflow_dashboard',
-    'user': 'temporal',
-    'password': 'temporal@123'
+    'user': 'postgres',  # Changed from 'temporal' - postgres has write permissions
+    'password': 'postgres@123'  # Changed from 'temporal@123'
 }
 
 # Data from curl request
@@ -28,7 +29,7 @@ curl_data = {
     "repository": "https://github.com/arikregev/appsec-workflow-dashboard.git",
     "branch": "main",
     "dt_project_name": "notification-service",
-    "dt_project_version": "build-4518",
+    "dt_project_version": "build-4520",
     "commit_id": "koejfoje039j29j101390jf3",
     "csi": "901234"
 }
@@ -41,16 +42,22 @@ repository_url = f"https://github.com/company/csi-{curl_data['csi']}-{curl_data[
 
 def setup_database_data():
     """Create/update CSI, Source, and Request records in the database."""
+    conn = None
+    cur = None
     try:
-        conn = psycopg2.connect(**DB_CONFIG)
-        cur = conn.cursor()
-        
         print("\n" + "=" * 60)
         print("Setting up database records (CSI, Source, Request)")
         print("=" * 60)
+        print(f"Database: {DB_CONFIG['host']}:{DB_CONFIG['port']}/{DB_CONFIG['database']}")
+        print(f"User: {DB_CONFIG['user']}")
+        
+        conn = psycopg2.connect(**DB_CONFIG)
+        print("✓ Connected to database")
+        cur = conn.cursor()
         
         # 1. Insert or update CSI
         csi_id = int(curl_data['csi'])
+        print(f"\n1. Creating/updating CSI record: csi_id={csi_id}")
         cur.execute("""
             INSERT INTO csi (id, csi_id, status, sector, operating_env, hosting_model, 
                            development_model, cvm_exemption_indicator, cvm_required_indicator,
@@ -62,10 +69,16 @@ def setup_database_data():
             SET updated_at = CURRENT_TIMESTAMP
             RETURNING id
         """, (csi_id,))
-        csi_uuid = cur.fetchone()[0]
-        print(f"✓ CSI record: csi_id={csi_id}, uuid={csi_uuid}")
+        result = cur.fetchone()
+        if result:
+            csi_uuid = result[0]
+            print(f"✓ CSI record: csi_id={csi_id}, uuid={csi_uuid}")
+        else:
+            print("✗ Failed to create/fetch CSI record")
+            return False
         
         # 2. Insert or update Source
+        print(f"\n2. Creating/updating Source record: repository_url={repository_url}")
         cur.execute("""
             INSERT INTO source (id, csi_id, repository_url, component_id, alm, created_at, updated_at)
             VALUES (gen_random_uuid(), %s, %s, %s, 'JIRA', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -75,12 +88,19 @@ def setup_database_data():
                 updated_at = CURRENT_TIMESTAMP
             RETURNING id
         """, (csi_uuid, repository_url, curl_data['dt_project_name']))
-        source_uuid = cur.fetchone()[0]
-        print(f"✓ Source record: repository_url={repository_url}, component_id={curl_data['dt_project_name']}, uuid={source_uuid}")
+        result = cur.fetchone()
+        if result:
+            source_uuid = result[0]
+            print(f"✓ Source record: repository_url={repository_url}, component_id={curl_data['dt_project_name']}, uuid={source_uuid}")
+        else:
+            print("✗ Failed to create/fetch Source record")
+            return False
         
         # 3. Insert or update Request
         # Use workflow_id as request_id
         request_id = workflow_id
+        print(f"\n3. Creating/updating Request record: request_id={request_id}")
+        print(f"   Workflow ID: {workflow_id}")
         cur.execute("""
             INSERT INTO request (id, source_id, request_id, branch_name, build_id, 
                                source_download_url, event_type, type, git_commit_id, 
@@ -95,24 +115,52 @@ def setup_database_data():
                 git_commit_id = EXCLUDED.git_commit_id,
                 scan_type = EXCLUDED.scan_type,
                 updated_at = CURRENT_TIMESTAMP
-            RETURNING id
+            RETURNING id, request_id
         """, (source_uuid, request_id, curl_data['branch'], curl_data['dt_project_version'],
               'scan', 'security_scan', curl_data['commit_id'], 'SAST'))
-        request_uuid = cur.fetchone()[0]
-        print(f"✓ Request record: request_id={request_id}, uuid={request_uuid}")
+        result = cur.fetchone()
+        if result:
+            request_uuid = result[0]
+            actual_request_id = result[1]
+            print(f"✓ Request record: request_id={actual_request_id}, uuid={request_uuid}")
+        else:
+            print("✗ Failed to create/fetch Request record")
+            return False
+        
+        # Verify the Request was created
+        cur.execute("SELECT id, request_id FROM request WHERE request_id = %s", (request_id,))
+        verify_result = cur.fetchone()
+        if verify_result:
+            print(f"✓ Verified Request exists: request_id={verify_result[1]}, uuid={verify_result[0]}")
+        else:
+            print(f"✗ WARNING: Request verification failed - request_id={request_id} not found after insert!")
+            return False
         
         conn.commit()
-        cur.close()
-        conn.close()
-        
+        print("\n✓ All database records committed successfully")
         print("=" * 60)
         return True
         
-    except Exception as e:
-        print(f"\n✗ Error setting up database: {e}", file=sys.stderr)
+    except psycopg2.Error as e:
+        print(f"\n✗ Database error: {e}", file=sys.stderr)
+        if conn:
+            conn.rollback()
+            print("Rolled back transaction", file=sys.stderr)
         import traceback
         traceback.print_exc()
         return False
+    except Exception as e:
+        print(f"\n✗ Error setting up database: {e}", file=sys.stderr)
+        if conn:
+            conn.rollback()
+        import traceback
+        traceback.print_exc()
+        return False
+    finally:
+        if cur:
+            cur.close()
+        if conn:
+            conn.close()
 
 def send_message():
     """Send the test message to Kafka."""
