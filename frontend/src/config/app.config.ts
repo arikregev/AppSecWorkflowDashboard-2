@@ -60,13 +60,8 @@ export const appConfig = {
     // {CSI} will be replaced with the actual CSI ID
     csiGroupPattern: '{CSI}-appsec-workflows',
     
-    // OIDC Configuration (for PingFederate)
-    oidc: {
-      authority: import.meta.env.VITE_OIDC_AUTHORITY || 'https://your-pingfederate-server.com',
-      clientId: import.meta.env.VITE_OIDC_CLIENT_ID || 'workflow-ui-client',
-      redirectUri: import.meta.env.VITE_OIDC_REDIRECT_URI || window.location.origin + '/auth/callback',
-      scope: 'openid profile email groups',
-    },
+    // Note: OIDC configuration is now handled by the backend
+    // Frontend no longer needs OIDC settings (authority, clientId, etc.)
   },
 
   // Temporal Configuration

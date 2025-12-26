@@ -77,3 +77,4 @@ DB_CONFIG = {
 - All database writes for `csi`, `source`, and `request` tables should use `postgres` user
 - The backend is read-only for these tables (only reads, never writes)
 
+

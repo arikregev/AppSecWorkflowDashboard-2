@@ -24,47 +24,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(initialState);
 
   useEffect(() => {
-    // Check for existing session in localStorage
+    // Check authentication status with backend
     const initAuth = async () => {
       try {
-        await new Promise(resolve => setTimeout(resolve, 300));
+        setState(prev => ({ ...prev, isLoading: true }));
+
+        // Check if OIDC is enabled (via environment or config)
+        const isDev = import.meta.env.DEV || import.meta.env.VITE_OIDC_ENABLED === 'false';
         
-        const storedAuth = localStorage.getItem('workflow_auth');
-        if (storedAuth) {
-          const parsed = JSON.parse(storedAuth);
+        if (isDev) {
+          // In dev mode, use mock user if OIDC is disabled
+          const mockAuth = {
+            user: mockUser,
+            accessToken: 'mock-token',
+          };
           setState({
             isAuthenticated: true,
             isLoading: false,
-            user: parsed.user,
-            accessToken: parsed.accessToken,
+            user: mockUser,
+            accessToken: 'mock-token',
             error: null,
           });
+          localStorage.setItem('workflow_auth', JSON.stringify(mockAuth));
+          return;
+        }
+
+        // In production, check with backend
+        const apiBaseUrl = appConfig.api.baseUrl;
+        const response = await fetch(`${apiBaseUrl}/auth/user`, {
+          method: 'GET',
+          credentials: 'include', // Include session cookies
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
+
+        if (response.ok) {
+          const userData = await response.json();
+          setState({
+            isAuthenticated: true,
+            isLoading: false,
+            user: userData,
+            accessToken: null, // No token needed with session cookies
+            error: null,
+          });
+          // Store user info in localStorage for quick access
+          localStorage.setItem('workflow_auth', JSON.stringify({ user: userData }));
+        } else if (response.status === 401) {
+          // Not authenticated
+          setState({
+            isAuthenticated: false,
+            isLoading: false,
+            user: null,
+            accessToken: null,
+            error: null,
+          });
+          localStorage.removeItem('workflow_auth');
         } else {
-          // In dev mode, use mock user if no stored auth
-          const isDev = import.meta.env.DEV || import.meta.env.VITE_OIDC_ENABLED === 'false';
-          if (isDev) {
-            const mockAuth = {
-              user: mockUser,
-              accessToken: 'mock-token',
-            };
-            setState({
-              isAuthenticated: true,
-              isLoading: false,
-              user: mockUser,
-              accessToken: 'mock-token',
-              error: null,
-            });
-            // Store mock auth for consistency
-            localStorage.setItem('workflow_auth', JSON.stringify(mockAuth));
-          } else {
-            setState({
-              isAuthenticated: false,
-              isLoading: false,
-              user: null,
-              accessToken: null,
-              error: null,
-            });
-          }
+          throw new Error(`Failed to check authentication: ${response.status}`);
         }
       } catch (error) {
         console.error('Auth initialization error:', error);
@@ -89,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             isLoading: false,
             user: null,
             accessToken: null,
-            error: 'Authentication failed',
+            error: error instanceof Error ? error.message : 'Authentication failed',
           });
         }
       }
@@ -99,31 +116,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = () => {
-    // In production, redirect to PingFederate authorization endpoint
-    const { authority, clientId, redirectUri, scope } = appConfig.auth.oidc;
-    const authUrl = `${authority}/authorize?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(scope)}&response_type=code`;
+    // Check if OIDC is enabled
+    const isDev = import.meta.env.DEV || import.meta.env.VITE_OIDC_ENABLED === 'false';
     
-    console.log('Redirecting to OIDC provider:', authUrl);
-    // Uncomment the line below in production to enable actual OIDC redirect:
-    // window.location.href = authUrl;
+    if (isDev) {
+      // In dev mode, simulate login with mock user
+      const authData = {
+        user: mockUser,
+        accessToken: 'mock-access-token',
+      };
+      localStorage.setItem('workflow_auth', JSON.stringify(authData));
+      
+      setState({
+        isAuthenticated: true,
+        isLoading: false,
+        user: mockUser,
+        accessToken: 'mock-access-token',
+        error: null,
+      });
+      return;
+    }
+
+    // In production, redirect to backend login endpoint
+    // Backend will handle redirecting to PingFederate
+    const apiBaseUrl = appConfig.api.baseUrl;
+    const redirectUri = encodeURIComponent(window.location.origin + '/auth/callback');
+    const loginUrl = `${apiBaseUrl}/auth/login?redirect_uri=${redirectUri}`;
     
-    // For development, simulate login with mock user
-    const authData = {
-      user: mockUser,
-      accessToken: 'mock-access-token',
-    };
-    localStorage.setItem('workflow_auth', JSON.stringify(authData));
-    
-    setState({
-      isAuthenticated: true,
-      isLoading: false,
-      user: mockUser,
-      accessToken: 'mock-access-token',
-      error: null,
-    });
+    console.log('Redirecting to backend login:', loginUrl);
+    window.location.href = loginUrl;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    // Check if OIDC is enabled
+    const isDev = import.meta.env.DEV || import.meta.env.VITE_OIDC_ENABLED === 'false';
+    
+    if (!isDev) {
+      // In production, call backend logout endpoint
+      try {
+        const apiBaseUrl = appConfig.api.baseUrl;
+        const redirectUri = encodeURIComponent(window.location.origin);
+        await fetch(`${apiBaseUrl}/auth/logout?redirect_uri=${redirectUri}`, {
+          method: 'POST',
+          credentials: 'include', // Include session cookies
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        });
+      } catch (error) {
+        console.error('Logout error:', error);
+        // Continue with local cleanup even if backend call fails
+      }
+    }
+
+    // Clear local state
     localStorage.removeItem('workflow_auth');
     setState({
       isAuthenticated: false,

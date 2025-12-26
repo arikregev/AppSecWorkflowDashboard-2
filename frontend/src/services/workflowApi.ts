@@ -3,20 +3,6 @@ import { appConfig } from '@/config/app.config';
 
 const API_BASE_URL = appConfig.api.baseUrl;
 
-// Helper function to get auth token
-function getAuthToken(): string | null {
-  try {
-    const authData = localStorage.getItem('workflow_auth');
-    if (authData) {
-      const parsed = JSON.parse(authData);
-      return parsed.accessToken || null;
-    }
-  } catch (error) {
-    console.error('Error reading auth token:', error);
-  }
-  return null;
-}
-
 // Helper function to build query string
 const buildQueryString = (params: Record<string, string | number | undefined>): string => {
   const query = new URLSearchParams();
@@ -31,16 +17,15 @@ const buildQueryString = (params: Record<string, string | number | undefined>): 
 // Helper function for API calls with error handling
 async function apiCall<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
-  const token = getAuthToken();
   
   console.log(`[API] Calling: ${url}`);
   
   try {
     const response = await fetch(url, {
       ...options,
+      credentials: 'include', // Include session cookies for authentication
       headers: {
         'Content-Type': 'application/json',
-        ...(token && { 'Authorization': `Bearer ${token}` }),
         ...options.headers,
       },
     });
@@ -49,7 +34,7 @@ async function apiCall<T>(endpoint: string, options: RequestInit = {}): Promise<
 
     if (!response.ok) {
       if (response.status === 401) {
-        // Handle unauthorized - clear auth and might need to redirect to login
+        // Handle unauthorized - clear local auth data
         localStorage.removeItem('workflow_auth');
         throw new Error('Unauthorized');
       }
