@@ -93,7 +93,7 @@ export default function Login() {
                   Developer Info
                 </summary>
                 <div className="space-y-1 pl-2 border-l-2 border-border">
-                  <p><strong>OIDC Authority:</strong> {appConfig.auth.oidc.authority}</p>
+                  <p><strong>OIDC:</strong> Handled by backend</p>
                   <p><strong>CSI Pattern:</strong> {appConfig.auth.csiGroupPattern}</p>
                 </div>
               </details>

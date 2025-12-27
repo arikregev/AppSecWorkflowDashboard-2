@@ -9,6 +9,7 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
+import jakarta.ws.rs.core.UriInfo;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.net.URI;
@@ -33,19 +34,19 @@ public class AuthResource {
     @ConfigProperty(name = "quarkus.oidc.auth-server-url")
     Optional<String> oidcAuthServerUrl;
 
+    @ConfigProperty(name = "quarkus.oidc.client-id")
+    Optional<String> oidcClientId;
+
     @Inject
     SecurityIdentity securityIdentity;
 
     /**
      * Initiates OIDC login flow.
-     * Redirects to PingFederate authorization endpoint.
-     * When OIDC is enabled, Quarkus will automatically handle the redirect.
-     * This endpoint triggers the authentication flow by attempting to access
-     * a protected resource, which causes Quarkus OIDC to redirect to the provider.
+     * Redirects to PingFederate authorization endpoint with all required parameters.
      */
     @GET
     @Path("/login")
-    public Response login(@QueryParam("redirect_uri") String redirectUri) {
+    public Response login(@QueryParam("redirect_uri") String frontendRedirectUri, @Context UriInfo uriInfo) {
         if (!oidcEnabled) {
             LOGGER.warning("OIDC is disabled - login endpoint not available");
             return Response.status(Response.Status.SERVICE_UNAVAILABLE)
@@ -53,11 +54,8 @@ public class AuthResource {
                     .build();
         }
 
-        // Quarkus OIDC handles redirects automatically when accessing protected endpoints
-        // We'll redirect to the OIDC authorization endpoint manually
-        // The redirect URI should point back to /api/auth/callback
         try {
-            String authUrl = buildAuthorizationUrl(redirectUri);
+            String authUrl = buildAuthorizationUrl(frontendRedirectUri, uriInfo);
             return Response.temporaryRedirect(URI.create(authUrl)).build();
         } catch (Exception e) {
             LOGGER.severe("Error initiating login: " + e.getMessage());
@@ -179,35 +177,61 @@ public class AuthResource {
 
     /**
      * Build authorization URL for OIDC provider.
-     * Constructs the OIDC authorization endpoint URL with proper parameters.
+     * Constructs the OIDC authorization endpoint URL with all required parameters.
      */
-    private String buildAuthorizationUrl(String redirectUri) {
+    private String buildAuthorizationUrl(String frontendRedirectUri, UriInfo uriInfo) {
         String baseUrl = oidcAuthServerUrl.orElse("");
         if (baseUrl.isEmpty()) {
             throw new IllegalStateException("OIDC auth server URL not configured");
         }
         
-        // Remove trailing slash
+        String clientId = oidcClientId.orElse("");
+        if (clientId.isEmpty()) {
+            throw new IllegalStateException("OIDC client ID not configured");
+        }
+        
+        // Remove trailing slash from base URL
         if (baseUrl.endsWith("/")) {
             baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
         }
         
-        // Construct authorization URL
-        // Quarkus OIDC will handle the actual redirect, but we construct the URL here
-        // The redirect_uri should point to /api/auth/callback (backend endpoint)
+        // Construct authorization endpoint URL
+        // PingFederate typically uses /as/authorization.oauth2
         StringBuilder authUrl = new StringBuilder(baseUrl);
-        if (baseUrl.contains("/authorize")) {
-            // Already has /authorize
-        } else if (baseUrl.contains("/as/authorization.oauth2")) {
-            // PingFederate format
-        } else {
-            // Standard OIDC format - append /authorize
+        if (!baseUrl.contains("/authorize") && !baseUrl.contains("/as/authorization.oauth2")) {
+            // Append PingFederate authorization endpoint
             authUrl.append("/as/authorization.oauth2");
         }
         
-        // Note: Quarkus OIDC will add client_id, redirect_uri, response_type, scope, state automatically
-        // But we can construct it manually if needed for the login endpoint
+        // Build the backend callback URL (absolute URL)
+        // Use the request's base URI to construct the full callback URL
+        String backendBaseUri = uriInfo.getBaseUri().toString();
+        // Remove trailing slash
+        if (backendBaseUri.endsWith("/")) {
+            backendBaseUri = backendBaseUri.substring(0, backendBaseUri.length() - 1);
+        }
+        String backendCallbackUrl = backendBaseUri + "/api/auth/callback";
+        
+        // If we have a frontend redirect URI, encode it in state parameter
+        // The backend callback will then redirect to frontend
+        String state = frontendRedirectUri != null && !frontendRedirectUri.isEmpty() 
+            ? java.net.URLEncoder.encode(frontendRedirectUri, java.nio.charset.StandardCharsets.UTF_8)
+            : "";
+        
+        // Build query parameters
+        StringBuilder queryParams = new StringBuilder();
+        queryParams.append("?client_id=").append(java.net.URLEncoder.encode(clientId, java.nio.charset.StandardCharsets.UTF_8));
+        queryParams.append("&redirect_uri=").append(java.net.URLEncoder.encode(backendCallbackUrl, java.nio.charset.StandardCharsets.UTF_8));
+        queryParams.append("&response_type=code");
+        queryParams.append("&scope=").append(java.net.URLEncoder.encode("openid profile email groups", java.nio.charset.StandardCharsets.UTF_8));
+        
+        if (!state.isEmpty()) {
+            queryParams.append("&state=").append(state);
+        }
+        
+        authUrl.append(queryParams);
+        
+        LOGGER.info("Built OIDC authorization URL: " + authUrl.toString().replace(clientId, "***"));
         return authUrl.toString();
     }
 }
-

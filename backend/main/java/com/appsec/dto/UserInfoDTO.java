@@ -53,4 +53,3 @@ public class UserInfoDTO {
         this.groups = groups;
     }
 }
-
