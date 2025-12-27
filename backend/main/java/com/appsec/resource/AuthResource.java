@@ -13,9 +13,14 @@ import jakarta.ws.rs.core.UriInfo;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.*;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 
 /**
  * REST endpoint for authentication operations.
@@ -46,7 +51,10 @@ public class AuthResource {
      */
     @GET
     @Path("/login")
-    public Response login(@QueryParam("redirect_uri") String frontendRedirectUri, @Context UriInfo uriInfo) {
+    public Response login(
+            @QueryParam("redirect_uri") String frontendRedirectUri, 
+            @Context UriInfo uriInfo,
+            @Context HttpServletRequest request) {
         if (!oidcEnabled) {
             LOGGER.warning("OIDC is disabled - login endpoint not available");
             return Response.status(Response.Status.SERVICE_UNAVAILABLE)
@@ -55,7 +63,7 @@ public class AuthResource {
         }
 
         try {
-            String authUrl = buildAuthorizationUrl(frontendRedirectUri, uriInfo);
+            String authUrl = buildAuthorizationUrl(frontendRedirectUri, uriInfo, request);
             return Response.temporaryRedirect(URI.create(authUrl)).build();
         } catch (Exception e) {
             LOGGER.severe("Error initiating login: " + e.getMessage());
@@ -177,9 +185,9 @@ public class AuthResource {
 
     /**
      * Build authorization URL for OIDC provider.
-     * Constructs the OIDC authorization endpoint URL with all required parameters.
+     * Constructs the OIDC authorization endpoint URL with all required parameters including PKCE.
      */
-    private String buildAuthorizationUrl(String frontendRedirectUri, UriInfo uriInfo) {
+    private String buildAuthorizationUrl(String frontendRedirectUri, UriInfo uriInfo, HttpServletRequest request) {
         String baseUrl = oidcAuthServerUrl.orElse("");
         if (baseUrl.isEmpty()) {
             throw new IllegalStateException("OIDC auth server URL not configured");
@@ -212,26 +220,79 @@ public class AuthResource {
         }
         String backendCallbackUrl = backendBaseUri + "/api/auth/callback";
         
-        // If we have a frontend redirect URI, encode it in state parameter
-        // The backend callback will then redirect to frontend
-        String state = frontendRedirectUri != null && !frontendRedirectUri.isEmpty() 
-            ? java.net.URLEncoder.encode(frontendRedirectUri, java.nio.charset.StandardCharsets.UTF_8)
-            : "";
+        // Generate state parameter (for CSRF protection)
+        String state = generateState(frontendRedirectUri);
+        
+        // Generate PKCE code verifier and challenge
+        String codeVerifier = generateCodeVerifier();
+        String codeChallenge = generateCodeChallenge(codeVerifier);
+        
+        // Store code_verifier in session for later use during token exchange
+        HttpSession session = request.getSession(true);
+        session.setAttribute("oidc_code_verifier", codeVerifier);
+        session.setAttribute("oidc_state", state);
+        LOGGER.fine("Stored code_verifier and state in session");
         
         // Build query parameters
         StringBuilder queryParams = new StringBuilder();
-        queryParams.append("?client_id=").append(java.net.URLEncoder.encode(clientId, java.nio.charset.StandardCharsets.UTF_8));
-        queryParams.append("&redirect_uri=").append(java.net.URLEncoder.encode(backendCallbackUrl, java.nio.charset.StandardCharsets.UTF_8));
+        queryParams.append("?client_id=").append(java.net.URLEncoder.encode(clientId, StandardCharsets.UTF_8));
+        queryParams.append("&redirect_uri=").append(java.net.URLEncoder.encode(backendCallbackUrl, StandardCharsets.UTF_8));
         queryParams.append("&response_type=code");
-        queryParams.append("&scope=").append(java.net.URLEncoder.encode("openid profile email groups", java.nio.charset.StandardCharsets.UTF_8));
-        
-        if (!state.isEmpty()) {
-            queryParams.append("&state=").append(state);
-        }
+        queryParams.append("&scope=").append(java.net.URLEncoder.encode("openid profile email groups", StandardCharsets.UTF_8));
+        queryParams.append("&state=").append(java.net.URLEncoder.encode(state, StandardCharsets.UTF_8));
+        queryParams.append("&code_challenge=").append(java.net.URLEncoder.encode(codeChallenge, StandardCharsets.UTF_8));
+        queryParams.append("&code_challenge_method=S256");
+        queryParams.append("&response_mode=query");
         
         authUrl.append(queryParams);
         
-        LOGGER.info("Built OIDC authorization URL: " + authUrl.toString().replace(clientId, "***"));
+        LOGGER.info("Built OIDC authorization URL with PKCE: " + authUrl.toString().replace(clientId, "***").replace(codeChallenge, "***"));
         return authUrl.toString();
+    }
+    
+    /**
+     * Generate a random state parameter for CSRF protection.
+     * Includes the frontend redirect URI if provided.
+     */
+    private String generateState(String frontendRedirectUri) {
+        SecureRandom random = new SecureRandom();
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        String state = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        
+        // If frontend redirect URI is provided, append it to state
+        if (frontendRedirectUri != null && !frontendRedirectUri.isEmpty()) {
+            state = state + ":" + java.net.URLEncoder.encode(frontendRedirectUri, StandardCharsets.UTF_8);
+        }
+        
+        return state;
+    }
+    
+    /**
+     * Generate a PKCE code verifier (random string).
+     * Must be 43-128 characters, using unreserved characters.
+     */
+    private String generateCodeVerifier() {
+        SecureRandom random = new SecureRandom();
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        // Base64URL encode without padding
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+    
+    /**
+     * Generate a PKCE code challenge from the code verifier.
+     * Uses SHA256 hash and Base64URL encoding (S256 method).
+     */
+    private String generateCodeChallenge(String codeVerifier) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(codeVerifier.getBytes(StandardCharsets.US_ASCII));
+            // Base64URL encode without padding
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(hash);
+        } catch (Exception e) {
+            LOGGER.severe("Error generating code challenge: " + e.getMessage());
+            throw new RuntimeException("Failed to generate code challenge", e);
+        }
     }
 }
